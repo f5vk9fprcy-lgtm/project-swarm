@@ -1,0 +1,331 @@
+
+
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+
+<meta name="theme-color" content="#080d0b">
+
+<title>PROJECT: SWARM</title>
+
+<style>
+
+*{box-sizing:border-box}body{margin:0;background:#080d0b;color:#d9e5dc;font:14px monospace;overflow:hidden;touch-action:none}
+
+canvas{display:block;width:100vw;height:100vh;background:#111}
+
+#hud{position:fixed;inset:0;pointer-events:none}
+
+#top{padding:12px;display:flex;justify-content:space-between;text-shadow:0 2px 4px #000}
+
+#msg{position:absolute;top:17%;width:100%;text-align:center;color:#b8ffbd;font-size:18px}
+
+#controls{position:absolute;bottom:20px;left:0;right:0;display:flex;justify-content:space-between;align-items:end;padding:12px;pointer-events:auto}
+
+.pad{display:grid;grid-template-columns:48px 48px 48px;grid-template-rows:48px 48px 48px;gap:3px}
+
+button{background:#18251fdd;color:#d8ffe0;border:1px solid #6c9278;border-radius:9px;font: bold 13px monospace;touch-action:none}
+
+.pad button{font-size:20px}.actions{display:flex;flex-direction:column;gap:8px;align-items:end}
+
+.actions button{min-width:76px;height:43px}
+
+#fire{background:#693326dd;border-color:#e08b65}
+
+#cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:24px;color:#d7f7dc}
+
+#bottom{position:absolute;bottom:4px;left:10px;color:#b3c7b8;font-size:11px}
+
+</style>
+
+</head>
+
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="hud">
+
+ <div id="top"><span>PROJECT: SWARM</span><span id="stats">HP 100 | AMMO 30</span></div>
+
+ <div id="msg">DEPLOYMENT IN PROGRESS</div>
+
+ <div id="cross">+</div>
+
+ <div id="bottom">FIND LOOT • SURVIVE • REACH EXTRACTION</div>
+
+ <div id="controls">
+
+  <div class="pad">
+
+   <span></span><button data-m="f">▲</button><span></span>
+
+   <button data-m="l">◀</button><button data-m="b">▼</button><button data-m="r">▶</button>
+
+   <span></span><button data-m="s">RUN</button><span></span>
+
+  </div>
+
+  <div class="actions">
+
+   <button id="fire">FIRE</button>
+
+   <button id="reload">RELOAD</button>
+
+   <button id="loot">INTERACT</button>
+
+   <button id="weapon">SHOTGUN</button>
+
+  </div>
+
+ </div>
+
+</div>
+
+<script>
+
+const c=document.getElementById('game'),ctx=c.getContext('2d');
+
+const stats=document.getElementById('stats'),msg=document.getElementById('msg');
+
+function resize(){c.width=innerWidth*devicePixelRatio;c.height=innerHeight*devicePixelRatio}
+
+resize();addEventListener('resize',resize);
+
+const map=[
+
+"1111111111111111",
+
+"1000000000000001",
+
+"1011100111011001",
+
+"1000100000010001",
+
+"1000101110010001",
+
+"1000001000000001",
+
+"1110001001110001",
+
+"1000000000010001",
+
+"1001110111010001",
+
+"1000000000000001",
+
+"1011100011101101",
+
+"1000000000000001",
+
+"1111111111111111"
+
+];
+
+const wall=(x,y)=>map[Math.floor(y)]?.[Math.floor(x)]!=="0";
+
+let p={x:2.5,y:2.5,a:0,hp:100,ammo:30,reserve:120,score:0};
+
+let enemies=[
+
+{x:7.5,y:2.5,hp:2},{x:12.5,y:5.5,hp:2},
+
+{x:5.5,y:8.5,hp:2},{x:13.5,y:10.5,hp:2},
+
+{x:8.5,y:11.5,hp:2}
+
+];
+
+let loot=[{x:4.5,y:5.5,got:false},{x:10.5,y:7.5,got:false},{x:13.5,y:3.5,got:false}];
+
+let keys={},last=0,reloading=false,won=false,dead=false;
+
+document.querySelectorAll('[data-m]').forEach(b=>{
+
+ const k=b.dataset.m;
+
+ b.onpointerdown=e=>{e.preventDefault();keys[k]=true};
+
+ ['pointerup','pointercancel','pointerleave'].forEach(t=>b.addEventListener(t,()=>keys[k]=false));
+
+});
+
+let aimTouch=null;
+
+c.addEventListener('pointerdown',e=>{if(e.clientX>innerWidth*.35){aimTouch={x:e.clientX,id:e.pointerId}}});
+
+c.addEventListener('pointermove',e=>{if(aimTouch&&e.pointerId===aimTouch.id){p.a+=(e.clientX-aimTouch.x)*.008;aimTouch.x=e.clientX}});
+
+c.addEventListener('pointerup',()=>aimTouch=null);
+
+function shoot(){
+
+ if(dead||won||reloading)return;
+
+ if(p.ammo<=0){msg.textContent="OUT OF AMMO — RELOAD";return}
+
+ p.ammo--;
+
+ let target=null,best=.13;
+
+ for(const e of enemies){if(e.hp<=0)continue;
+
+  let dx=e.x-p.x,dy=e.y-p.y,d=Math.hypot(dx,dy);
+
+  let a=Math.atan2(dy,dx)-p.a;a=Math.atan2(Math.sin(a),Math.cos(a));
+
+  if(Math.abs(a)<best&&d<9){best=Math.abs(a);target=e}
+
+ }
+
+ if(target){target.hp--;if(target.hp<=0){p.score+=100;msg.textContent="TARGET ELIMINATED"}}
+
+}
+
+document.getElementById('fire').onpointerdown=e=>{e.preventDefault();shoot()};
+
+document.getElementById('reload').onclick=()=>{
+
+ if(reloading||p.ammo===30||p.reserve<=0)return;
+
+ reloading=true;msg.textContent="RELOADING...";
+
+ setTimeout(()=>{let n=Math.min(30-p.ammo,p.reserve);p.ammo+=n;p.reserve-=n;reloading=false},1300);
+
+};
+
+document.getElementById('weapon').onclick=()=>msg.textContent="ASSAULT RIFLE SELECTED";
+
+document.getElementById('loot').onclick=()=>{
+
+ let item=loot.find(o=>!o.got&&Math.hypot(o.x-p.x,o.y-p.y)<1.5);
+
+ if(item){item.got=true;p.score+=250;p.reserve+=30;msg.textContent="SUPPLIES SECURED +250"}
+
+ else if(Math.hypot(14.5-p.x,11.5-p.y)<1.7){
+
+  won=true;msg.textContent="EXTRACTION SUCCESSFUL — MISSION COMPLETE";
+
+ }else msg.textContent="NO LOOT OR EXTRACTION NEARBY";
+
+};
+
+function move(dt){
+
+ if(dead||won)return;
+
+ let f=(keys.f?1:0)-(keys.b?1:0),s=(keys.r?1:0)-(keys.l?1:0);
+
+ let len=Math.hypot(f,s)||1,speed=(keys.s?3.5:2.2)*dt;
+
+ let dx=(Math.cos(p.a)*f-Math.sin(p.a)*s)/len*speed;
+
+ let dy=(Math.sin(p.a)*f+Math.cos(p.a)*s)/len*speed;
+
+ if(!wall(p.x+dx,p.y))p.x+=dx;
+
+ if(!wall(p.x,p.y+dy))p.y+=dy;
+
+ for(const e of enemies){if(e.hp<=0)continue;
+
+  let d=Math.hypot(e.x-p.x,e.y-p.y);
+
+  if(d<7&&d>.5){let vx=(p.x-e.x)/d*dt*.55,vy=(p.y-e.y)/d*dt*.55;
+
+   if(!wall(e.x+vx,e.y))e.x+=vx;if(!wall(e.x,e.y+vy))e.y+=vy;
+
+  }
+
+  if(d<.7){p.hp-=dt*12;if(p.hp<=0){p.hp=0;dead=true;msg.textContent="YOU WERE OVERRUN — RELOAD THE PAGE"}}
+
+ }
+
+}
+
+function render(){
+
+ const w=c.width,h=c.height;
+
+ ctx.fillStyle="#171d1a";ctx.fillRect(0,0,w,h/2);
+
+ ctx.fillStyle="#34352e";ctx.fillRect(0,h/2,w,h/2);
+
+ let zbuf=[];
+
+ for(let x=0;x<w;x+=3){
+
+  let a=p.a+(x/w-.5)*1.15,dist=0,hit=false;
+
+  while(dist<18&&!hit){dist+=.035;if(wall(p.x+Math.cos(a)*dist,p.y+Math.sin(a)*dist))hit=true}
+
+  let corrected=dist*Math.cos(a-p.a);zbuf[Math.floor(x/3)]=corrected;
+
+  let wh=Math.min(h,h/(corrected*.85));
+
+  let shade=Math.max(25,125-corrected*7);
+
+  ctx.fillStyle=`rgb(${shade*.65},${shade},${shade*.72})`;
+
+  ctx.fillRect(x,(h-wh)/2,3,wh);
+
+ }
+
+ let sprites=[];
+
+ enemies.filter(e=>e.hp>0).forEach(e=>sprites.push({x:e.x,y:e.y,type:"enemy"}));
+
+ loot.filter(o=>!o.got).forEach(o=>sprites.push({x:o.x,y:o.y,type:"loot"}));
+
+ sprites.push({x:14.5,y:11.5,type:"exit"});
+
+ sprites.sort((a,b)=>Math.hypot(b.x-p.x,b.y-p.y)-Math.hypot(a.x-p.x,a.y-p.y));
+
+ for(const o of sprites){
+
+  let dx=o.x-p.x,dy=o.y-p.y,d=Math.hypot(dx,dy);
+
+  let ang=Math.atan2(dy,dx)-p.a;ang=Math.atan2(Math.sin(ang),Math.cos(ang));
+
+  if(Math.abs(ang)>.8||d<.2)continue;
+
+  let sx=w/2+Math.tan(ang)*w*.8,sy=h/2;
+
+  let size=Math.min(h*.8,h/(d*.8));
+
+  let zi=zbuf[Math.max(0,Math.min(zbuf.length-1,Math.floor(sx/3)))];
+
+  if(d>zi+.2)continue;
+
+  ctx.fillStyle=o.type==="enemy"?"#bd493b":o.type==="loot"?"#e2c75d":"#55e68a";
+
+  if(o.type==="enemy"){ctx.fillRect(sx-size*.22,sy-size*.4,size*.44,size*.8);ctx.fillStyle="#f1d0b0";ctx.fillRect(sx-size*.13,sy-size*.35,size*.26,size*.17)}
+
+  else{ctx.fillRect(sx-size*.2,sy-size*.2,size*.4,size*.4)}
+
+ }
+
+ ctx.fillStyle="#d6e5d8";ctx.font=`${Math.max(12,h*.025)}px monospace`;
+
+ ctx.fillText("SCORE "+p.score,12,h-18);
+
+}
+
+function loop(t){let dt=Math.min((t-last)/1000||0,.05);last=t;move(dt);render();
+
+ stats.textContent=`HP ${Math.ceil(p.hp)} | AMMO ${p.ammo}/${p.reserve} | SCORE ${p.score}`;
+
+ requestAnimationFrame(loop)}
+
+requestAnimationFrame(loop);
+
+</script>
+
+</body>
+
+</html>
